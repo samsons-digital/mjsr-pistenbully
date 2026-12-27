@@ -830,7 +830,7 @@ tr:hover td { background: rgba(13,30,58,0.025); }
   <button class="nav-tab" onclick="showTab('maintsubmit')" data-tab="maintsubmit">🛠️ Log Service Work</button>
   <button class="nav-tab" onclick="showTab('schedule')" data-tab="schedule">📐 Service Schedule</button>
   <button class="nav-tab" onclick="showTab('winch')" data-tab="winch">⚡ Winch Status</button>
-  <button class="nav-tab" onclick="showTab('config')" data-tab="config">⚙️ Config <span class="badge" id="due-badge" style="display:none">!</span></button>
+  <button class="nav-tab" style="display:none" onclick="showTab('config')" data-tab="config">⚙️ Config <span class="badge" id="due-badge" style="display:none">!</span></button>
 </div>
 
 <div class="main">
@@ -1753,20 +1753,11 @@ tr:hover td { background: rgba(13,30,58,0.025); }
 
 <!-- ═══ CONFIG ════════════════════════════════════════════════════════════ -->
 <div class="tab-content" id="tab-config">
-  <div id="cfg-locked">
-    <div class="locked-screen">
-      <div class="lock-icon">🔒</div>
-      <h3>Maintenance Configuration</h3>
-      <p>SNR Technical Manager / GM access only.</p>
-      <button class="btn btn-primary" onclick="openPIN()">Enter PIN</button>
-    </div>
-  </div>
-  <div id="cfg-unlocked" style="display:none">
+  <div id="cfg-unlocked">
     <div class="sec-hdr">
       <h2>Maintenance <span>Configuration</span></h2>
       <div style="display:flex;gap:9px">
         <button class="btn btn-primary btn-sm" onclick="showAddTask()">+ Add Task</button>
-        <button class="btn btn-secondary btn-sm" style="color:var(--red);border-color:rgba(229,62,62,0.3)" onclick="lockCfg()">🔒 Lock</button>
       </div>
     </div>
     <div class="msg" id="cfg-msg"></div>
@@ -1800,20 +1791,6 @@ tr:hover td { background: rgba(13,30,58,0.025); }
 </div>
 
 </div><!-- /main -->
-
-<!-- PIN MODAL -->
-<div class="mo" id="pin-mo">
-  <div class="mo-box">
-    <div class="mo-title">🔒 Enter PIN</div>
-    <p style="color:var(--text3);font-size:13px;margin-bottom:14px">SNR Technical Manager / GM access required.</p>
-    <input type="password" id="pin-input" placeholder="Enter PIN" onkeydown="if(event.key==='Enter')checkPIN()">
-    <div id="pin-err" style="color:var(--red);font-size:12px;margin-bottom:8px;display:none">Incorrect PIN — try again.</div>
-    <div class="mo-btns">
-      <button class="btn btn-secondary" onclick="closePIN()">Cancel</button>
-      <button class="btn btn-primary" onclick="checkPIN()">Unlock</button>
-    </div>
-  </div>
-</div>
 
 <!-- NEW MAINTENANCE RECORD MODAL -->
 <div class="mo" id="maint-mo">
@@ -1863,20 +1840,30 @@ tr:hover td { background: rgba(13,30,58,0.025); }
 
 <div id="snack"></div>
 
+<script src="/mjsr-staff-login/signin.js"></script>
 <script>
 const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxQuyK_UEsPfl28KcZBV7H2aDJtpqaP0EE2J5ZFI_5BT0JGR-u0E3qqrqg_vr1544ViGg/exec';
-const PIN = '1234';
 
-let allSL = [], allMM = [], allTL = [], cfgUnlocked = false;
+let allSL = [], allMM = [], allTL = [];
+let me = { name:'', level:'staff' };
 
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
   const today = new Date().toISOString().split('T')[0];
   ['op-date','mc-date','nm-date','ms-date'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.value = today;
   });
+  me = await Staff.ready('mjsr-pistenbully');
+  myName();
+  if (me.level === 'manager') document.querySelector('[data-tab="config"]').style.display = '';
   loadDashboard();
 });
+
+// Your own name is filled in. In the daily checks only a manager can write another name.
+function myName() {
+  ['op-name','mc-name','ms-by','nm-by'].forEach(id => { const el = document.getElementById(id); if (!el.value) el.value = me.name; });
+  ['op-name','mc-name'].forEach(id => document.getElementById(id).readOnly = me.level !== 'manager');
+}
 
 // ── TAB ──────────────────────────────────────────────────────────────────
 function showTab(name) {
@@ -1888,17 +1875,16 @@ function showTab(name) {
   if (name === 'sublog')      loadSubLog();
   if (name === 'maintenance') loadMaintMaster();
   if (name === 'timeline')    loadTimeline();
-  if (name === 'config' && cfgUnlocked) loadCfgTasks();
+  if (name === 'config') loadCfgTasks();
 }
 
 // ── API ───────────────────────────────────────────────────────────────────
+let sending = false;
 async function api(action, data = {}) {
-  const res = await fetch(SCRIPT_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain' },
-    body: JSON.stringify({ action, ...data })
-  });
-  return res.json();
+  if (/^get/.test(action)) return Staff.post(SCRIPT_URL, { ...data, action });
+  if (sending) return { success: false, error: 'Please wait, still sending.' };
+  sending = true;
+  try { return await Staff.post(SCRIPT_URL, { ...data, action }); } finally { sending = false; }
 }
 
 // ── DASHBOARD ─────────────────────────────────────────────────────────────
@@ -2181,7 +2167,7 @@ async function submitOp() {
     const r = await api('submitOperatorCheck', payload);
     if (r.success) { msgEl.textContent = '✓ Operator check submitted successfully.'; msgEl.className = 'msg success show'; snack('✓ Operator check submitted!'); clearOpForm(); }
     else { msgEl.textContent = 'Error: ' + (r.error || 'Unknown'); msgEl.className = 'msg error show'; }
-  } catch (e) { msgEl.textContent = 'Connection error. Please try again.'; msgEl.className = 'msg error show'; }
+  } catch (e) { msgEl.textContent = 'No connection. Not saved. Your form is still here, please try again.'; msgEl.className = 'msg error show'; }
 }
 
 async function submitMC() {
@@ -2205,17 +2191,19 @@ async function submitMC() {
     const r = await api('submitMechCheck', payload);
     if (r.success) { msgEl.textContent = '✓ Mechanical check submitted successfully.'; msgEl.className = 'msg success show'; snack('✓ Mechanical check submitted!'); clearMCForm(); }
     else { msgEl.textContent = 'Error: ' + (r.error || 'Unknown'); msgEl.className = 'msg error show'; }
-  } catch (e) { msgEl.textContent = 'Connection error. Please try again.'; msgEl.className = 'msg error show'; }
+  } catch (e) { msgEl.textContent = 'No connection. Not saved. Your form is still here, please try again.'; msgEl.className = 'msg error show'; }
 }
 
 function clearOpForm() {
   ['op-name','op-area','op-notes'].forEach(id => document.getElementById(id).value = '');
+  myName();
   document.getElementById('op-fuel').value = '0';
   clearAll('form-op');
 }
 
 function clearMCForm() {
   ['mc-name','mc-hours','mc-diesel','mc-notes'].forEach(id => document.getElementById(id).value = '');
+  myName();
   document.getElementById('mc-diesel').value = '0';
   clearAll('form-mc');
 }
@@ -2255,37 +2243,10 @@ async function submitNewMaint() {
     const r = await api('addMaintRecord', data);
     if (r.success) { closeMaintMo(); snack('✓ Maintenance record saved (' + r.id + ')'); loadMaintMaster(); }
     else { msgEl.textContent = 'Error: ' + (r.error || 'Unknown'); msgEl.className = 'msg error show'; }
-  } catch (e) { msgEl.textContent = 'Connection error.'; msgEl.className = 'msg error show'; }
+  } catch (e) { msgEl.textContent = 'No connection. Not saved. Your form is still here, please try again.'; msgEl.className = 'msg error show'; }
 }
 
 // ── CONFIG ────────────────────────────────────────────────────────────────
-function openPIN() {
-  document.getElementById('pin-mo').classList.add('open');
-  document.getElementById('pin-input').value = '';
-  document.getElementById('pin-err').style.display = 'none';
-  setTimeout(() => document.getElementById('pin-input').focus(), 200);
-}
-
-function closePIN() { document.getElementById('pin-mo').classList.remove('open'); }
-
-function checkPIN() {
-  if (document.getElementById('pin-input').value === PIN) {
-    closePIN();
-    cfgUnlocked = true;
-    document.getElementById('cfg-locked').style.display = 'none';
-    document.getElementById('cfg-unlocked').style.display = '';
-    loadCfgTasks();
-  } else {
-    document.getElementById('pin-err').style.display = '';
-  }
-}
-
-function lockCfg() {
-  cfgUnlocked = false;
-  document.getElementById('cfg-locked').style.display = '';
-  document.getElementById('cfg-unlocked').style.display = 'none';
-}
-
 async function loadCfgTasks() {
   try {
     const r = await api('getConfigTasks');
@@ -2327,13 +2288,13 @@ async function addConfigTask() {
   if (!data.name || !data.interval) { snack('Task name and interval required'); return; }
   try {
     const r = await api('addConfigTask', data);
-    if (r.success) { snack('✓ Task added'); hideAddTask(); loadCfgTasks(); }
-  } catch (e) {}
+    if (r.success) { snack('✓ Task added'); hideAddTask(); loadCfgTasks(); } else snack(r.error || 'Not saved');
+  } catch (e) { snack('No connection. Not saved.'); }
 }
 
 async function delTask(rowIndex) {
   if (!confirm('Remove this maintenance task?')) return;
-  try { await api('deleteConfigTask', { rowIndex }); loadCfgTasks(); snack('Task removed'); } catch (e) {}
+  try { const r = await api('deleteConfigTask', { rowIndex }); loadCfgTasks(); snack(r.success ? 'Task removed' : r.error || 'Not removed'); } catch (e) { snack('No connection. Not removed.'); }
 }
 
 // ── SNACK ─────────────────────────────────────────────────────────────────
@@ -2477,7 +2438,7 @@ async function submitMaintRecord() {
       msgEl.className = 'msg error show';
     }
   } catch(e) {
-    msgEl.textContent = 'Connection error — check your internet connection and try again.';
+    msgEl.textContent = 'No connection. Not saved. Your form is still here, please try again.';
     msgEl.className = 'msg error show';
   } finally {
     btn.textContent = '✓ Save Service Record'; btn.disabled = false;
@@ -2499,7 +2460,7 @@ function clearMaintSubmit() {
   document.getElementById('ms-type').value = 'Scheduled / Preventive';
   document.getElementById('ms-cat').value = 'Engine';
   document.getElementById('ms-labour').value = 'In-house team';
-  document.getElementById('ms-by').value = '';
+  document.getElementById('ms-by').value = me.name;
   document.getElementById('ms-verified').value = '';
   document.getElementById('ms-reason').value = '';
   document.getElementById('ms-work').value = '';
