@@ -1847,6 +1847,12 @@ const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxQuyK_UEsPfl28KcZBV
 let allSL = [], allMM = [], allTL = [];
 let me = { name:'', level:'staff' };
 
+// View only: the saving parts are hidden here, and the script refuses every save too.
+function viewOnly(hide) {
+  const s = document.createElement('style'); s.textContent = hide + '{display:none!important}'; document.head.appendChild(s);
+  const d = document.createElement('div'); d.id = 'view-note'; d.textContent = 'You can see everything here. To change something, please ask Ghazan.';
+  d.style.cssText = 'padding:9px 14px;font:14px system-ui,sans-serif;color:#12263f;background:#e6f4f1;text-align:center'; document.body.prepend(d);
+}
 document.addEventListener('DOMContentLoaded', async () => {
   const today = new Date().toISOString().split('T')[0];
   ['op-date','mc-date','nm-date','ms-date'].forEach(id => {
@@ -1855,7 +1861,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
   me = await Staff.ready('mjsr-pistenbully');
   myName();
-  if (me.level === 'manager') document.querySelector('[data-tab="config"]').style.display = '';
+  if (me.level === 'view') viewOnly('[data-tab="submit"],[data-tab="maintsubmit"],[onclick="openNewMaint()"],[onclick="showAddTask()"],[onclick^="delTask("]');
+  if (me.level === 'manager' || me.level === 'view') document.querySelector('[data-tab="config"]').style.display = '';
   loadDashboard();
 });
 
